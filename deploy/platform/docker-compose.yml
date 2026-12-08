@@ -19,9 +19,10 @@ services:
       KC_HEALTH_ENABLED: "true"
     volumes:
       - keycloak-data:/opt/keycloak/data
-    # 8180, not 8080, so the platform can run next to the single-installation dev stack.
+    # 8180, not 8080, so the platform can run next to the single-installation dev stack. Behind a
+    # reverse proxy on this host, BIND_ADDRESS=127.0.0.1 keeps it off the network (docs/SERVER_DEPLOYMENT.md).
     ports:
-      - "${KEYCLOAK_PORT:-8180}:8080"
+      - "${BIND_ADDRESS:-0.0.0.0}:${KEYCLOAK_PORT:-8180}:8080"
     healthcheck:
       test:
         [
@@ -222,10 +223,11 @@ services:
       # Vendor staff sign in to the vendor console (apps/vendor-console) in the `vendor` realm; the
       # browser calls /admin with that access token from the console's origin (CORS for it alone).
       # The issuer is the address the browser signs in at; the signing keys come over the shared network.
-      KEYCLOAK_URL: http://localhost:${KEYCLOAK_PORT:-8180}
+      # On a server, the *_PUBLIC_URL settings in deploy/platform/.env replace the local addresses.
+      KEYCLOAK_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8180}}
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       VENDOR_REALM: vendor
-      VENDOR_CONSOLE_ORIGIN: http://localhost:${VENDOR_CONSOLE_PORT:-4070}
+      VENDOR_CONSOLE_ORIGIN: ${VENDOR_CONSOLE_PUBLIC_URL:-http://localhost:${VENDOR_CONSOLE_PORT:-4070}}
     ports:
       - "127.0.0.1:4050:4050"
     depends_on:
@@ -248,10 +250,11 @@ services:
     build:
       context: ../..
       dockerfile: apps/vendor-console/Dockerfile
-    # The browser receives these at runtime (apps/vendor-console/lib/runtime-config.ts).
+    # The browser receives these at runtime (apps/vendor-console/lib/runtime-config.ts). On a server,
+    # VENDOR_CONTROL_PUBLIC_URL is where the reverse proxy sends /admin/ on to vendor-control.
     environment:
-      CONSOLE_VENDOR_CONTROL_URL: http://localhost:4050
-      CONSOLE_KEYCLOAK_URL: http://localhost:${KEYCLOAK_PORT:-8180}
+      CONSOLE_VENDOR_CONTROL_URL: ${VENDOR_CONTROL_PUBLIC_URL:-http://localhost:4050}
+      CONSOLE_KEYCLOAK_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8180}}
       CONSOLE_KEYCLOAK_REALM: vendor
       CONSOLE_OIDC_CLIENT_ID: vendor-console
     # The vendor realm's redirect URIs and vendor-control's CORS expect this address.

@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
+  addToEnvFile,
   keycloakUrl,
   platformCompose,
   platformEnvFile,
@@ -23,7 +24,14 @@ const [command, ...flags] = process.argv.slice(2);
 /** Provider settings the single-installation stack keeps in the root .env; the platform takes them over once. */
 const importedSettings = [...Object.keys(providerModels), 'GROQ_FREE_TIER_CONFIRMED', 'GEMINI_MODEL', 'GEMINI_EMBEDDING_MODEL', 'GROQ_MODEL', 'GROQ_VISION_MODEL'];
 
-const laterSecrets = () => ({
+/** Generated the first time each is missing; a value already in deploy/platform/.env is never replaced. */
+const generatedSettings = () => ({
+  // LiteLLM requires keys that start with sk-.
+  LITELLM_MASTER_KEY: `sk-${secret()}`,
+  LITELLM_SALT_KEY: `sk-${secret()}`,
+  GATEWAY_DB_PASSWORD: secret(16),
+  KEYCLOAK_ADMIN_PASSWORD: secret(12),
+  KEYCLOAK_PORT: '8180',
   VENDOR_ADMIN_KEY: secret(32),
   RAG_DB_PASSWORD: secret(16),
   RAG_APP_DB_PASSWORD: secret(16),
@@ -35,27 +43,18 @@ const laterSecrets = () => ({
 function ensurePlatformEnv() {
   const existing = readEnvFile(platformEnvFile);
   if (existing) {
-    // Secrets added by later platform versions; existing ones are never regenerated.
-    const added = Object.entries(laterSecrets()).filter(([key]) => !existing[key]);
-    if (added.length) {
-      Object.assign(existing, Object.fromEntries(added));
-      writeEnvFile(platformEnvFile, existing, 'Vendor platform secrets. Never commit this file.');
-      console.log(`Added ${added.map(([key]) => key).join(', ')} to deploy/platform/.env.`);
+    // Secrets added by later platform versions, or a file written by hand before the first platform:up
+    // with only addresses and provider keys (docs/SERVER_DEPLOYMENT.md).
+    const added = Object.fromEntries(Object.entries(generatedSettings()).filter(([key]) => !existing[key]?.trim()));
+    if (Object.keys(added).length) {
+      addToEnvFile(platformEnvFile, added);
+      console.log(`Added ${Object.keys(added).join(', ')} to deploy/platform/.env.`);
     }
-    return existing;
+    return { ...existing, ...added };
   }
   const fromRoot = readEnvFile(join(root, '.env')) ?? {};
   const imported = Object.fromEntries(importedSettings.filter((key) => fromRoot[key]?.trim()).map((key) => [key, fromRoot[key]]));
-  const env = {
-    // LiteLLM requires keys that start with sk-.
-    LITELLM_MASTER_KEY: `sk-${secret()}`,
-    LITELLM_SALT_KEY: `sk-${secret()}`,
-    GATEWAY_DB_PASSWORD: secret(16),
-    KEYCLOAK_ADMIN_PASSWORD: secret(12),
-    KEYCLOAK_PORT: '8180',
-    ...laterSecrets(),
-    ...imported,
-  };
+  const env = { ...generatedSettings(), ...imported };
   writeEnvFile(platformEnvFile, env, 'Vendor platform secrets. Never commit this file. Provider keys enable their credential proxy.');
   console.log(`Created deploy/platform/.env with new secrets${Object.keys(imported).length ? ` and ${Object.keys(imported).join(', ')} from .env` : ''}.`);
   return env;
