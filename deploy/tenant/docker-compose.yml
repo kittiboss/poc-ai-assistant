@@ -82,7 +82,8 @@ services:
       RAG_EXTERNAL_BATCH_SIZE: ${RAG_EXTERNAL_BATCH_SIZE}
       RAG_EXTERNAL_BATCH_INTERVAL_MS: ${RAG_EXTERNAL_BATCH_INTERVAL_MS}
       LOG_CONTENT: "false"
-      SWAGGER_ENABLED: "true"
+      # false on a server: SWAGGER_ENABLED in deploy/platform/.env, which tenant:create copies here.
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
       # Chat images, in this customer's own storage; the vendor's image limits decide the models.
       S3_ENDPOINT: http://seaweedfs:8333
       S3_REGION: us-east-1
@@ -95,8 +96,9 @@ services:
         condition: service_healthy
       seaweedfs:
         condition: service_healthy
+    # 127.0.0.1 behind a reverse proxy on this host: BIND_ADDRESS in deploy/platform/.env, copied here by tenant:create.
     ports:
-      - "${API_PORT:?Create the tenant with npm run tenant:create}:3001"
+      - "${BIND_ADDRESS:-0.0.0.0}:${API_PORT:?Create the tenant with npm run tenant:create}:3001"
     healthcheck:
       test:
         [
@@ -126,7 +128,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:?Create the tenant with npm run tenant:create}:3000"
+      - "${BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:?Create the tenant with npm run tenant:create}:3000"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000"]
       interval: 10s

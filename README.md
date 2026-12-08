@@ -469,6 +469,7 @@ The backend rejects external enablement unless both the global switch and matchi
 - [Production gap analysis](docs/PRODUCTION_GAPS.md)
 - [Chat attachments](docs/CHAT_ATTACHMENTS.md)
 - [Demo runbook](docs/DEMO_RUNBOOK.md) for the vendor-managed POC with file and image attachments
+- [Deploying on a server](docs/SERVER_DEPLOYMENT.md): the vendor-managed POC behind a TLS reverse proxy, for an internal demo
 - [Prisma schema](apps/api/prisma/schema.prisma)
 - [Keycloak realm](infra/keycloak/enterprise-ai-realm.json)
 - [LiteLLM configuration](infra/litellm/config.yaml)

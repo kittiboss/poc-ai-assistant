@@ -1,6 +1,6 @@
 // The `vendor` realm of the platform Keycloak: vendor staff sign in to the vendor console here.
 // `npm run platform:up` runs it after Keycloak is healthy, every time; existing passwords are kept.
-import { consoleUrl, keycloakAdmin } from './lib.mjs';
+import { consoleUrl, keycloakAdmin, syncRealmFrontendUrl } from './lib.mjs';
 
 export const VENDOR_REALM = 'vendor';
 /** Must match apps/vendor-control/src/staff.mjs. */
@@ -67,7 +67,7 @@ async function ok(response, action) {
   return response;
 }
 
-/** Creates the realm once, keeps the console client's addresses current and the admin account in place. */
+/** Creates the realm once, keeps its addresses (console client, frontend URL) current and the admin account in place. */
 export async function syncVendorRealm(env) {
   const admin = await keycloakAdmin(env);
   const url = consoleUrl(env);
@@ -91,6 +91,7 @@ export async function syncVendorRealm(env) {
       );
     }
   }
+  await syncRealmFrontendUrl(admin, VENDOR_REALM, env);
 
   const find = async () =>
     (await (await admin(`${path}/users?username=${ADMIN_USERNAME}&exact=true`)).json())[0];

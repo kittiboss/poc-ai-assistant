@@ -16,8 +16,10 @@ import {
   readPlatformEnv,
   root,
   secret,
+  syncRealmFrontendUrl,
   tenantCompose,
   tenantsDir,
+  tenantUrls,
   waitHealthy,
   webImage,
   writeEnvFile,
@@ -71,6 +73,20 @@ function keySettings(config, models) {
   return { models, model_rpm_limit: pick("rpm"), model_tpm_limit: pick("tpm") };
 }
 
+/** The customer's web and API addresses in the realm's browser clients. */
+const clientAddresses = (web, api) => ({
+  "enterprise-ai-web": {
+    rootUrl: web,
+    baseUrl: web,
+    redirectUris: [`${web}/*`],
+    webOrigins: [web],
+  },
+  "enterprise-ai-swagger": {
+    redirectUris: [`${api}/api/docs/oauth2-redirect.html`],
+    webOrigins: [api],
+  },
+});
+
 /** The realm template of the single-installation stack, with this customer's name and addresses. */
 function realmFor(config, web, api) {
   const realm = JSON.parse(
@@ -82,21 +98,26 @@ function realmFor(config, web, api) {
   realm.realm = realmName(config.id);
   realm.displayName = config.name;
   realm.users = []; // Never copy the shared demo accounts into customer realms.
-  for (const client of realm.clients) {
-    if (client.clientId === "enterprise-ai-web")
-      Object.assign(client, {
-        rootUrl: web,
-        baseUrl: web,
-        redirectUris: [`${web}/*`],
-        webOrigins: [web],
-      });
-    if (client.clientId === "enterprise-ai-swagger")
-      Object.assign(client, {
-        redirectUris: [`${api}/api/docs/oauth2-redirect.html`],
-        webOrigins: [api],
-      });
-  }
+  const addresses = clientAddresses(web, api);
+  for (const client of realm.clients)
+    Object.assign(client, addresses[client.clientId] ?? {});
   return realm;
+}
+
+/** Keeps the browser clients of an existing realm on the customer's current addresses. */
+async function syncClientAddresses(admin, realmPath, web, api) {
+  for (const [clientId, addresses] of Object.entries(clientAddresses(web, api))) {
+    const [client] = await (
+      await admin(`${realmPath}/clients?clientId=${clientId}`)
+    ).json();
+    if (!client) continue;
+    const response = await admin(`${realmPath}/clients/${client.id}`, {
+      method: "PUT",
+      body: { ...client, ...addresses },
+    });
+    if (!response.ok)
+      throw new Error(`Updating the addresses of client ${clientId} failed (${response.status})`);
+  }
 }
 
 const APP_ROLES = ["ADMIN", "USER"];
@@ -227,8 +248,7 @@ async function create(tenant) {
   const platformEnv = readPlatformEnv();
   const existing = readEnvFile(envFile(tenant));
   const accounts = realmAccounts(config);
-  const web = `http://localhost:${config.webPort}`;
-  const api = `http://localhost:${config.apiPort}`;
+  const { web, api } = tenantUrls(config, platformEnv);
   const models = allowedModels(config, platformEnv);
 
   // One team per tenant. Credit is authoritative in vendor-control, not LiteLLM's async spend cache.
@@ -318,9 +338,12 @@ async function create(tenant) {
         `Creating realm ${realmName(tenant)} failed (${response.status}): ${await response.text()}`,
       );
   }
+  const realmPath = `/realms/${realmName(tenant)}`;
+  // A realm created earlier follows changed addresses (deploy/platform/.env) too.
+  await syncRealmFrontendUrl(admin, realmName(tenant), platformEnv);
+  await syncClientAddresses(admin, realmPath, web, api);
 
   // Preserve historical data, but disable inherited demo logins. Give each realm a unique admin.
-  const realmPath = `/realms/${realmName(tenant)}`;
   const usersResponse = await admin(`${realmPath}/users?max=1000`);
   if (!usersResponse.ok) throw new Error("Cannot list tenant realm users");
   const realmUsers = await usersResponse.json();
@@ -349,6 +372,9 @@ async function create(tenant) {
       WEB_IMAGE: image,
       WEB_PORT: config.webPort,
       API_PORT: config.apiPort,
+      // 127.0.0.1 behind a reverse proxy on this host (docs/SERVER_DEPLOYMENT.md).
+      BIND_ADDRESS: platformEnv.BIND_ADDRESS || "0.0.0.0",
+      SWAGGER_ENABLED: platformEnv.SWAGGER_ENABLED || "true",
       EXTERNAL_DAILY_REQUEST_LIMIT: config.dailyExternalLimits.requests,
       EXTERNAL_DAILY_TOKEN_LIMIT: config.dailyExternalLimits.tokens,
       RAG_EXTERNAL_BATCH_SIZE: config.embeddingBatch.size,
